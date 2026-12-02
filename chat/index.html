@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
 <!-- Anonymous visit counter (Bit2Noisy telemetry v3, chat 1.2.9): no cookie, nothing stored on the phone; not counted with Do Not Track, Global Privacy Control or ?tele=off. -->
 <script defer src="https://bit2noisy-telemetry.sheng-yang-e9e.workers.dev/v.js" data-site="chat"></script>
-<!-- © 2026 Sheng Yang. All rights reserved. Built by mk_chat.py from acoustic_modem_v7.html (page 2cd84ad9). -->
+<!-- © 2026 Sheng Yang. All rights reserved. Built by mk_chat.py from acoustic_modem_v7.html (page 1a736a53). -->
 <style>
 /* Colours of the Mention ICE logo: magenta #86144F, ink #1C1722, grey-violet #706A7F, ground #F5F3F6 */
 :root{
@@ -355,7 +355,7 @@ footer{background:var(--surface);border-top:1px solid var(--line);padding:8px 8p
 
 <script id="modem-core">
 // ---- modem core (no DOM): shared by the page and the offline tests ----
-const MODEM_VERSION = 'v7.26', MODEM_DATE = '26 November 2026';   // shown at the foot of the pages (v7.24)
+const MODEM_VERSION = 'v7.28', MODEM_DATE = '2 December 2026';   // shown at the foot of the pages (v7.24)
 // © 2026 Sheng Yang. All rights reserved.
 const PILOT = Array.from("0000000111111011111001111010111000011011101001100010101100000101111000111011011001001010010000100111001011010001000110011010101", Number);
 // Longer preambles for longer distances: maximum-length sequences of 255 and 511 bits (the 127-bit one is unchanged)
@@ -410,6 +410,7 @@ const CODE_INFO = {
   none:    { name: 'no code', short: 'no code', rate: '1' },
   conv:    { name: 'convolutional (171,133), K = 7, soft Viterbi + interleaver', short: 'convolutional code', rate: '1/2' },
   rs:      { name: 'Reed–Solomon (255,223) over bytes', short: 'Reed–Solomon', rate: '≈ 7/8' },
+  convrs:  { name: 'Reed–Solomon over bytes (one parity byte for every two message bytes, at least 16), then convolutional (171,133) + interleaver; soft Viterbi, then Reed–Solomon decoding', short: 'convolutional + Reed–Solomon', rate: '≈ 1/3' },   // v7.28, tone modes only
   turbo:   { name: 'turbo (two 8-state codes, 13 and 15 octal), iterative log-MAP + interleaver', short: 'turbo code', rate: '1/2' },
   turbo3:  { name: 'turbo, every parity bit of both codes sent', short: 'turbo code', rate: '1/3' },
   turbo4:  { name: 'turbo, plus a second parity (17 octal) from each code in turn', short: 'turbo code', rate: '1/4' },
@@ -936,6 +937,7 @@ const WIDE_CODES = [...TYPE3_CODES, LDPC56];   // v7.4: the codes of the single 
 const OFDM_NO56 = ['64qam', '256qam'];   // v7.6: OFDM's own noise (its clipping, about 21 dB below the signal) leaves 64QAM 3 to 5 % of
                                          // wrong bits on a short message, more than LDPC 5/6 corrects, and 256QAM needs 22.5 dB with it
 const RS_K = 223, RS_P = 32;
+const CRS_K = 168, CRS_MIN = 16, crsParity = k => Math.max(CRS_MIN, 2 * Math.ceil(k / 4));   // v7.28, 'convrs': message bytes per block at most, parity bytes at least, parity bytes of a block of k bytes
 
 function codedLength(code, n0) {
   if (POLAR_R[code]) return polarParams(n0, POLAR_R[code]).G;
@@ -943,6 +945,7 @@ function codedLength(code, n0) {
   if (code === 'conv' || code === 'turbo') return 2 * (n0 + 6);
   if (code === 'turbo3') return 3 * n0 + 12;
   if (code === 'turbo4') return 4 * n0 + 18;
+  if (code === 'convrs') return 2 * (8 * crsLayout(Math.ceil(n0 / 8)).reduce((s, [k, P]) => s + k + P, 0) + 6);   // v7.28
   if (code === 'rs') { const K = Math.ceil(n0 / 8), B = Math.ceil(K / RS_K); return 8 * (K + RS_P * B); }
   return n0;
 }
@@ -1082,20 +1085,20 @@ const GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
 const gmul = (a, b) => (a && b) ? GF_EXP[GF_LOG[a] + GF_LOG[b]] : 0;
 const gdiv = (a, b) => a ? GF_EXP[(GF_LOG[a] + 255 - GF_LOG[b]) % 255] : 0;
 const gpow = e => GF_EXP[((e % 255) + 255) % 255];
-const RS_GEN = (() => { let g = [1]; for (let i = 0; i < RS_P; i++) { const r = gpow(i), h = new Array(g.length + 1).fill(0); g.forEach((c, j) => { h[j] ^= c; h[j + 1] ^= gmul(c, r); }); g = h; } return g; })();
-function rsEncodeBlock(msg) {                       // systematic: message bytes, then 32 parity bytes
-  const r = new Array(RS_P).fill(0);
-  for (const m of msg) { const f = m ^ r[0]; r.shift(); r.push(0); if (f) for (let j = 0; j < RS_P; j++) r[j] ^= gmul(RS_GEN[j + 1], f); }
+const RS_GENS = {}, rsGen = P => RS_GENS[P] || (RS_GENS[P] = (() => { let g = [1]; for (let i = 0; i < P; i++) { const r = gpow(i), h = new Array(g.length + 1).fill(0); g.forEach((c, j) => { h[j] ^= c; h[j + 1] ^= gmul(c, r); }); g = h; } return g; })());   // v7.28: the generator polynomial for P parity bytes
+function rsEncodeBlock(msg, P = RS_P) {             // systematic: message bytes, then P parity bytes (32; v7.28: any even number)
+  const r = new Array(P).fill(0), G = rsGen(P);
+  for (const m of msg) { const f = m ^ r[0]; r.shift(); r.push(0); if (f) for (let j = 0; j < P; j++) r[j] ^= gmul(G[j + 1], f); }
   return [...msg, ...r];
 }
 const polyEval = (p, x) => p.reduce((acc, c) => gmul(acc, x) ^ c, 0);          // p[0] = highest degree
-function rsDecodeBlock(cw) {                        // returns { msg, nerr } or { msg (uncorrected), fail: true }
+function rsDecodeBlock(cw, P = RS_P) {                    // returns { msg, nerr } or { msg (uncorrected), fail: true }
   const n = cw.length, S = []; let any = 0;
-  for (let j = 0; j < RS_P; j++) { S.push(polyEval(cw, gpow(j))); any |= S[j]; }
-  const k = n - RS_P;
+  for (let j = 0; j < P; j++) { S.push(polyEval(cw, gpow(j))); any |= S[j]; }
+  const k = n - P;
   if (!any) return { msg: cw.slice(0, k), nerr: 0 };
   let C = [1], B = [1], L = 0, m = 1, b = 1;          // Berlekamp–Massey, C[0] = 1 (ascending powers)
-  for (let i = 0; i < RS_P; i++) {
+  for (let i = 0; i < P; i++) {
     let d = S[i]; for (let j = 1; j <= L; j++) d ^= gmul(C[j] || 0, S[i - j]);
     if (!d) { m++; continue; }
     const T = C.slice(), coef = gdiv(d, b), need = B.length + m;
@@ -1104,20 +1107,20 @@ function rsDecodeBlock(cw) {                        // returns { msg, nerr } or 
     if (2 * L <= i) { L = i + 1 - L; B = T; b = d; m = 1; } else m++;
   }
   const lam = C.slice(0, L + 1), lamEval = x => lam.reduce((acc, c, j) => acc ^ gmul(c, gpow(GF_LOG[x] * j)), 0);
-  const omega = new Array(RS_P).fill(0);              // Omega = S(x) Lambda(x) mod x^32
-  for (let i = 0; i < RS_P; i++) for (let j = 0; j <= L && j <= i; j++) omega[i] ^= gmul(lam[j], S[i - j]);
+  const omega = new Array(P).fill(0);              // Omega = S(x) Lambda(x) mod x^P
+  for (let i = 0; i < P; i++) for (let j = 0; j <= L && j <= i; j++) omega[i] ^= gmul(lam[j], S[i - j]);
   const out = cw.slice(); let found = 0;
   for (let p = 0; p < n; p++) {
     const X = gpow(p), Xi = gpow(-p);
     if (lamEval(Xi)) continue;
     let om = 0, dl = 0;
-    for (let i = 0; i < RS_P; i++) om ^= gmul(omega[i], gpow(-p * i));
+    for (let i = 0; i < P; i++) om ^= gmul(omega[i], gpow(-p * i));
     for (let j = 1; j <= L; j += 2) dl ^= gmul(lam[j], gpow(-p * (j - 1)));
     if (!dl) return { msg: cw.slice(0, k), fail: true };
     out[n - 1 - p] ^= gmul(X, gdiv(om, dl)); found++;
   }
   if (found !== L) return { msg: cw.slice(0, k), fail: true };
-  for (let j = 0; j < RS_P; j++) if (polyEval(out, gpow(j))) return { msg: cw.slice(0, k), fail: true };
+  for (let j = 0; j < P; j++) if (polyEval(out, gpow(j))) return { msg: cw.slice(0, k), fail: true };
   return { msg: out.slice(0, k), nerr: L };
 }
 // Bytes are split over B codewords and sent byte-interleaved, so a long burst is shared between codewords.
@@ -1133,14 +1136,36 @@ function rsEncode(d) {
 function rsDecode(c, n0) {
   const ks = rsLayout(Math.ceil(n0 / 8)), lens = ks.map(k => k + RS_P), cws = lens.map(n => new Array(n)), by = toBytes(c);
   rsOrder(lens).forEach(([i, j], q) => { cws[i][j] = by[q]; });
-  const res = cws.map(rsDecodeBlock);
+  const res = cws.map(cw => rsDecodeBlock(cw));
   return { bits: toBits(res.flatMap(r => r.msg)).slice(0, n0), fails: res.filter(r => r.fail).length, blocks: res.length };
+}
+
+// ---- v7.28: Reed–Solomon, then the convolutional code ('convrs', the tone modes) ----
+// The classic pair of the deep-space and broadcast links: the Viterbi decoder's mistakes come in short bursts, a few
+// wrong bytes each, which is what a Reed–Solomon code over bytes corrects best. The message bytes are split evenly
+// over blocks of at most CRS_K; a block of k bytes gets P = max(CRS_MIN, 2 ceil(k / 4)) parity bytes, one for every two
+// message bytes, so that the block corrects P / 2 wrong bytes, a sixth of its bytes (at least 8, so that a wrong
+// message passing as corrected stays unlikely). The blocks are sent byte-interleaved, then through the convolutional
+// code and the interleaver: about three channel bits per message bit, as LDPC 1/3. The receiver runs the Viterbi
+// decoder, then corrects each block; 'ok' when every block was corrected, which the convolutional code alone cannot tell.
+function crsLayout(K) { const B = Math.ceil(K / CRS_K), o = []; for (let i = 0; i < B; i++) { const k = Math.floor(K / B) + (i < K % B ? 1 : 0); o.push([k, crsParity(k)]); } return o; }   // [message bytes, parity bytes] of each block
+function crsEncode(d) {
+  const by = toBytes(d); let s = 0;
+  const cws = crsLayout(by.length).map(([k, P]) => rsEncodeBlock(by.slice(s, s += k), P));
+  return toBits(rsOrder(cws.map(c => c.length)).map(([i, j]) => cws[i][j]));
+}
+function crsDecode(c, n0) {   // c: the Viterbi decoder's bits
+  const lay = crsLayout(Math.ceil(n0 / 8)), lens = lay.map(([k, P]) => k + P), cws = lens.map(n => new Array(n)), by = toBytes(c);
+  rsOrder(lens).forEach(([i, j], q) => { cws[i][j] = by[q]; });
+  const res = cws.map((cw, i) => rsDecodeBlock(cw, lay[i][1])), fails = res.filter(r => r.fail).length;
+  return { bits: toBits(res.flatMap(r => r.msg)).slice(0, n0), fails, blocks: res.length, fixed: res.reduce((s, r) => s + (r.nerr || 0), 0), ok: fails === 0 };
 }
 
 function encodeFEC(code, d) {
   if (POLAR_R[code]) return interleave(polarEncode(d, POLAR_R[code]));
   if (LDPC_R[code]) return interleave(ldpcEncode(d, LDPC_R[code]));
   if (code === 'conv') return interleave(convEncode(d));
+  if (code === 'convrs') return interleave(convEncode(crsEncode(d)));   // v7.28
   if (TURBO_R[code]) return interleave(turboEncode(d, TURBO_R[code]));
   if (code === 'rs') return rsEncode(d);
   return Array.from(d);
@@ -1151,6 +1176,7 @@ function decodeFEC(code, n0, llr, lim = 4) {   // lim: clipping of the soft valu
   if (POLAR_R[code]) { const d = polarDecode(deinterleave(llr), n0, POLAR_R[code]); return { bits: Array.from(d.bits), ok: d.ok, oks: d.oks }; }   // v7.3: ok, every block's CRC holds
   if (LDPC_R[code]) { const d = ldpcDecode(deinterleave(llr), n0, LDPC_R[code]); return { bits: Array.from(d.bits), iters: d.iters, ok: d.ok }; }   // ok: every parity check holds
   if (code === 'conv') return { bits: convDecode(deinterleave(llr), n0, lim) };
+  if (code === 'convrs') return crsDecode(convDecode(deinterleave(llr), llr.length / 2 - 6, lim), n0);   // v7.28: ok, every Reed–Solomon block corrected
   if (TURBO_R[code]) return turboDecode(deinterleave(llr), n0, lim, 8, TURBO_R[code]);
   if (code === 'rs') return rsDecode(hard(llr), n0);
   return { bits: hard(llr) };
@@ -1229,6 +1255,40 @@ function levelTrack(res, W = 24) {
   for (let j = 0; j < n; j++) cs[j + 1] = cs[j] + q(res.E, j);
   return Array.from({ length: n }, (_, j) => { const a = Math.max(0, j - W), b = Math.min(n, j + W + 1); return Math.sqrt(Math.min(4, Math.max(0.01, (cs[b] - cs[a]) / (b - a) / qref))); });
 }
+// ---- v7.28: is the signal there? ----
+// levelTrack divides the energies by the local signal level, which is right while the disturbance is the signal's own
+// echo. Where the signal is missing (a hand over the microphone, an interruption) the level falls to its floor and
+// whatever is left, noise or speech, is amplified and read as confident tones: wrong half of the time. So each symbol
+// also gets the probability that a tone is there at all, from a hidden two-state chain (signal / no signal) run along
+// the symbols by the forward-backward algorithm, and its soft values are multiplied by it (as tone_presence in audiocomm_v7.py).
+// What a symbol says: the tones' shares of its power, x_m = E_m^2 / sum, which do not depend on the level. Without a
+// signal the M powers are alike (exponential), and the shares are uniform over the simplex. With one, the tone sent has
+// (1 + rho) times the mean power of the others, which gives the likelihood ratio
+//     LR = (1 / M) sum_m (1 + rho)^-1 (1 - x_m rho / (1 + rho))^-M.
+// rho is a design SNR: the frame's own SNR per symbol (from the calibration) divided by GAP_DIV, at most GAP_RHO, so
+// that a faded signal still counts as one and a weak frame gives ratios near 1, where nothing is thrown away.
+const GAP_DIV = 2, GAP_RHO = 16;           // design SNR = the calibrated SNR / GAP_DIV, at most GAP_RHO
+const GAP_PRIOR = 0.05, GAP_MEAN = 0.25;   // share of the symbols without a signal a priori; mean length of a gap, s
+function tonePresence(E, cal, baud) {      // for each symbol, the probability that the signal is there. E[m]: energies of tone m
+  const M = E.length, n = E[0].length, rho = Math.min(cal.t.reduce((s, t) => s + t.mu * t.mu / (2 * t.s2), 0) / M / GAP_DIV, GAP_RHO), q = rho / (1 + rho);
+  const lr = new Float64Array(n);
+  for (let j = 0; j < n; j++) {
+    let s = 0, v = 0;
+    for (let m = 0; m < M; m++) s += E[m][j] * E[m][j];
+    for (let m = 0; m < M; m++) v += Math.pow(1 - q * (s > 0 ? E[m][j] * E[m][j] / s : 1 / M), -M);
+    lr[j] = v / (M * (1 + rho));
+  }
+  const pb = Math.min(0.5, 1 / (GAP_MEAN * baud)), pa = pb * GAP_PRIOR / (1 - GAP_PRIOR);   // no signal -> signal, signal -> no signal
+  const f = new Float64Array(n), w = new Float64Array(n);   // f, forward: P(signal | this symbol and those before)
+  let p = 1 - GAP_PRIOR;
+  for (let j = 0; j < n; j++) { const ps = p * (1 - pa) + (1 - p) * pb, a1 = ps * lr[j]; p = a1 / (a1 + 1 - ps); f[j] = p; }
+  let b1 = 1, b0 = 1;   // backward: what the symbols after say, signal / no signal
+  for (let j = n - 1; j >= 0; j--) {
+    w[j] = f[j] * b1 / (f[j] * b1 + (1 - f[j]) * b0);
+    const e1 = lr[j] * b1, n1 = (1 - pa) * e1 + pa * b0, n0 = pb * e1 + (1 - pb) * b0; b1 = n1 / (n1 + n0); b0 = n0 / (n1 + n0);
+  }
+  return w;
+}
 // Errors on the known postamble, in bits, from the hard decisions (strongest tone)
 function postErrors(pE, S) {
   const K = Math.log2(pE.length); let n = 0;
@@ -1242,11 +1302,12 @@ function decodeFrame(res, soft) {
     const bits = Uint8Array.from(res.sc.bits), sent = Uint8Array.from(encodeFEC(hdr.code, bits), (x, j) => x ^ key[j]), llr = Array.from(res.sc.llr);
     return { soft: 'cal', bits, llr, sent, chErr: llr.reduce((e, r, j) => e + ((r > 0 ? 1 : 0) !== sent[j]), 0), iters: res.sc.passes, codeword: res.sc.codeword };
   }
-  let llr = [];
+  let llr = [], gap = 0;
   if (hdr.ofdm) { llr = Array.from(res.ofdm.llr); soft = 'cal'; }   // OFDM: the differential detector's LLRs, whatever the soft output chosen
   else {
-    const g = soft === 'ratio' ? null : levelTrack(res);
-    for (let j = 0; j < res.E[0].length; j++) for (const r of softLLR(soft, res.cal, res.E.map(e => e[j]), g ? g[j] : 1)) if (llr.length < hdr.nc) llr.push(r);
+    const g = soft === 'ratio' ? null : levelTrack(res), here = soft === 'ratio' ? null : tonePresence(res.E, res.cal, hdr.baud);   // v7.28: is the signal there?
+    for (let j = 0; j < res.E[0].length; j++) for (const r of softLLR(soft, res.cal, res.E.map(e => e[j]), g ? g[j] : 1)) if (llr.length < hdr.nc) llr.push(here ? r * here[j] : r);
+    if (here) gap = here.reduce((c, v) => c + (v < 0.5), 0) / hdr.baud;   // seconds of the message without a signal
   }
   let dec = decodeFEC(hdr.code, hdr.n0, llr.map((r, j) => key[j] ? -r : r), soft === 'ratio' ? 4 : Infinity);
   if (hdr.ofdm && res.ofdm.Y && !dec.ok) {   // v7.22: wide OFDM, a second try with the room's echo kept up to N/2
@@ -1257,7 +1318,7 @@ function decodeFrame(res, soft) {
   }
   const bits = Uint8Array.from(dec.bits), sent = Uint8Array.from(encodeFEC(hdr.code, bits), (x, j) => x ^ key[j]);
   const chErr = llr.reduce((e, r, j) => e + ((r > 0 ? 1 : 0) !== sent[j]), 0);    // channel errors the code corrected
-  return { soft, bits, llr, sent, chErr, rsFails: dec.fails, rsBlocks: dec.blocks, iters: dec.iters, codeword: dec.ok, oks: dec.oks };   // v7: LDPC, whether every parity check holds
+  return { soft, bits, llr, sent, chErr, rsFails: dec.fails, rsBlocks: dec.blocks, rsFixed: dec.fixed, iters: dec.iters, codeword: dec.ok, oks: dec.oks, gap };   // v7: LDPC, whether every parity check holds
 }
 
 // v5 page: whether the turbo decoder's decisions on all the coded bits, message and parity, agree with the decoded message encoded
@@ -1408,14 +1469,18 @@ function crc8(bits) {   // CRC-8, generator x^8 + x^2 + x + 1
   return msb(r, 8);
 }
 let lastHb = null;   // telemetry: the 40 header bits of the last frame built
+// v7.28: a tone (FSK) frame of type 0 or 1 with the code field 2 (convolutional) and its CRC xor 0x33 (OFDM_MASKS[1], which
+// no receiver accepted on a tone frame) is coded with Reed–Solomon, then the convolutional code ('convrs'). Receivers older
+// than v7.28 ignore it.
 function headerBits(h) {   // 6400 bit/s: tone set 3, rate field 3; OFDM: tone set 3, rate field = its mode; single carrier (v5): tone set 3, rate field 2
-  const ld = TYPE3_CODES.indexOf(h.code), c = ld >= 0 ? ld : h.code === LDPC56 ? (h.sc && h.wide ? 2 : 7) : CODES.indexOf(h.code), type = ld >= 0 ? (h.sc && h.wide ? 2 : 3) : h.type, wm = h.ofdm ? OFDM_WMODES.findIndex(m => m.name === h.ofdm) : -1, om = h.ofdm ? (wm >= 0 ? wm : OFDM_MODES.findIndex(m => m.name === h.ofdm)) : -1, wide = h.rate === RATE_WIDE, coh = om >= 0 || !!h.sc;
+  const crs = h.code === 'convrs', ld = TYPE3_CODES.indexOf(h.code), c = ld >= 0 ? ld : h.code === LDPC56 ? (h.sc && h.wide ? 2 : 7) : CODES.indexOf(crs ? 'conv' : h.code), type = ld >= 0 ? (h.sc && h.wide ? 2 : 3) : h.type, wm = h.ofdm ? OFDM_WMODES.findIndex(m => m.name === h.ofdm) : -1, om = h.ofdm ? (wm >= 0 ? wm : OFDM_MODES.findIndex(m => m.name === h.ofdm)) : -1, wide = h.rate === RATE_WIDE, coh = om >= 0 || !!h.sc;
   const t = wide || coh ? 3 : TONE_SETS.indexOf(h.tones), four = h.mod === 4 || coh;
   if (h.sc && h.wide && ld < 0 && h.code !== LDPC56) throw new Error('the wide band takes an LDPC or a polar code');   // v7.4
+  if (crs && (coh || h.type > 1)) throw new Error('convolutional + Reed–Solomon is for the tone modes');   // v7.28
   const B = SC_BANDS[h.sc ? scBandIx(h.wide) : 0], T = h.sc ? B.tcode[h.train || B.nc] : 0;   // v5, single carrier: the training length, 0 medium, 1 short, 2 long, 3 burst
   const v = [...msb(type, 2), ...msb(h.a | (T >> 1) << 10, 11), ...msb(h.b | (T & 1) << 10, 11), ...msb(c & 3, 2),
              ...msb(h.sc ? SC_FIELD : om >= 0 ? om : wide ? 3 : (four ? RATES4 : RATES).indexOf(h.rate), 2), ...msb(four ? 3 : t, 2), ...msb(four ? t : 0, 2)];
-  const mask = (c >> 2 ? 0xff : 0) ^ (coh ? OFDM_MASKS[Math.max(0, OFDM_MAPS.indexOf(h.sc || wm >= 0 ? SC_SLOT[h.map] || h.map : h.map))] : 0) ^ (h.sc && h.wide === 2 ? SC_FAST_MASK : 0) ^ (wm >= 0 ? OFDM_WIDE_MASK : 0);   // v7.21: wide OFDM   // v7.19: the fast wide band   // v4: the mapping's mask (OFDM, and the single carrier in v5; v7.5: 1024QAM in 8PSK's place)
+  const mask = (c >> 2 ? 0xff : 0) ^ (coh ? OFDM_MASKS[Math.max(0, OFDM_MAPS.indexOf(h.sc || wm >= 0 ? SC_SLOT[h.map] || h.map : h.map))] : 0) ^ (h.sc && h.wide === 2 ? SC_FAST_MASK : 0) ^ (wm >= 0 ? OFDM_WIDE_MASK : 0) ^ (crs ? OFDM_MASKS[1] : 0);   // v7.28: Reed–Solomon + convolutional (tone frames)   // v7.21: wide OFDM   // v7.19: the fast wide band   // v4: the mapping's mask (OFDM, and the single carrier in v5; v7.5: 1024QAM in 8PSK's place)
   return encodeFEC('conv', lastHb = [...v, ...crc8(v).map((b, i) => b ^ ((mask >> (7 - i)) & 1))]);
 }
 // ---- v7.1: JPEG pictures ----
@@ -1568,7 +1633,7 @@ function buildFrame(msg, cfg) {   // cfg.control (v6), OFDM and single carrier: 
   }
   if (cfg.mod === 'ofdm') {   // OFDM: a hopping control part, then the OFDM symbols
     const ow = cfg.band === 'wide' || cfg.band === 'fast', m = ofdmMode((ow ? 'w' : '') + cfg.guard);   // v7.21: cfg.band 'wide', wide OFDM: QPSK to 1024QAM, LDPC or polar codes
-    const map = ow ? (OFDM_WMAPS.includes(cfg.map) ? cfg.map : '256qam') : OFDM_MAPS.includes(cfg.map) ? cfg.map : 'dqpsk', oc = ow && !WIDE_CODES.includes(code) ? 'ldpc' : code;
+    const map = ow ? (OFDM_WMAPS.includes(cfg.map) ? cfg.map : '256qam') : OFDM_MAPS.includes(cfg.map) ? cfg.map : 'dqpsk', oc = ow && !WIDE_CODES.includes(code) ? 'ldpc' : code === 'convrs' ? 'conv' : code;   // v7.28: 'convrs' is for the tone modes
     const hdr = headerBits({ type, a, b, code: oc, ofdm: m.name, map }), ch = encodeFEC(oc, data);
     const [ns, cap] = ofdmLayout(m, map, ch.length), n = map === 'dqpsk' ? ch.length : cap, key = prbs(n);   // coherent: the last symbol filled up with scrambled zeros
     const warm = Array.from({ length: Math.round(0.1 * CTRL.rate) }, (_, i) => (i + 1) % 2), ctrl = [...warm, ...PILOTS[pre], ...Array(HREPS[pre]).fill(hdr).flat()];
@@ -1620,11 +1685,12 @@ function parseHeader(hb) {   // hb: the 40 decoded header bits; null unless the 
   // tone set 3: 6400 bit/s, one hopping group over the whole band (rate field 3), or OFDM (v3, rate field 0 or 1)
   const set3 = four && val(30, 2) === 3, ofdm = set3 ? (fast ? OFDM_WMODES : OFDM_MODES)[val(26, 2)] : null, sc = set3 && val(26, 2) === SC_FIELD;   // v5: rate field 2, the single carrier
   const c = val(24, 2) + 4 * ext, l56 = val(0, 2) < 2 && (c === 7 || sc && c === 2);   // v7.6: LDPC 5/6, type 0 or 1 with the code 7 (the single carrier's wide band: 2)
-  const t3 = val(0, 2) === 3 || sc && val(0, 2) === 2, scw = sc && (val(0, 2) === 2 || l56 && c === 2) && (fast ? 2 : true), T = sc ? 2 * val(2, 1) + val(13, 1) : 0, a = sc ? val(3, 10) : val(2, 11), b = sc ? val(14, 10) : val(13, 11), code = l56 ? LDPC56 : (t3 ? TYPE3_CODES : CODES)[c];   // v5: T, the single carrier's training
+  const crs = mi === 1 && !fast && !ofdm && !sc && c === 2 && val(0, 2) < 2;   // v7.28: a tone frame, the convolutional code's field and the mask 0x33
+  const t3 = val(0, 2) === 3 || sc && val(0, 2) === 2, scw = sc && (val(0, 2) === 2 || l56 && c === 2) && (fast ? 2 : true), T = sc ? 2 * val(2, 1) + val(13, 1) : 0, a = sc ? val(3, 10) : val(2, 11), b = sc ? val(14, 10) : val(13, 11), code = crs ? 'convrs' : l56 ? LDPC56 : (t3 ? TYPE3_CODES : CODES)[c];   // v5: T, the single carrier's training
   const type = t3 ? (b === 0 ? 0 : 1) : val(0, 2);   // v7: type 3, an LDPC (v7.3: or polar) code; a text if b = 0, else an image
   const rate = ofdm ? ofdmRate(ofdm) : sc ? 1 : set3 ? (val(26, 2) === 3 ? RATE_WIDE : 0) : (four ? RATES4 : RATES)[val(26, 2)];
   const tones = ofdm ? 'ofdm' : sc ? 'sc' : set3 ? 'hop' : TONE_SETS[four ? val(30, 2) : tf];
-  if (!tones || !rate || !code || (!four && val(30, 2)) || (mi && !ofdm && !sc) || (fast && !scw && !ofdm)) return null;   // a mapping mask on anything but OFDM or the single carrier: not ours
+  if (!tones || !rate || !code || (!four && val(30, 2)) || (mi && !ofdm && !sc && !crs) || (fast && !scw && !ofdm)) return null;   // a mapping mask on anything but OFDM or the single carrier: not ours
   const scMap = Object.keys(SC_SLOT).find(k => SC_SLOT[k] === OFDM_MAPS[mi]) || OFDM_MAPS[mi];   // v7.5: on the single carrier, 8PSK's mask = 1024QAM
   if (sc && (!SC_MAPS.includes(scMap) || !SC_CODES.includes(code))) return null;   // the single carrier: QPSK to 1024QAM, turbo, LDPC or polar codes
   if (ofdm && ofdm.wide && (!OFDM_WMAPS.includes(scMap) || !WIDE_CODES.includes(code))) return null;   // v7.21: wide OFDM (the fast masks on OFDM's rate fields), QPSK to 1024QAM, LDPC or polar codes
@@ -3415,6 +3481,58 @@ function scFits(snrEq) {   // v7.14: for each mapping, the highest LDPC rate who
   let best = null; for (const f of fits) if (!best || OFDM_BITS[f[0]] * fr(f[1]) > OFDM_BITS[best[0]] * fr(best[1])) best = f;
   return { fits, best };
 }
+const SC_ADVICE_N = 1024;   // v7.27: band advice (scBandAdvice), Welch segments of 1024 samples, half overlapping
+const SC_ADVICE_NAMES = ['usual', 'wide', 'fast'];
+function scRcShape(f, B) {   // v7.27: the power shape of band B's pulse (a raised cosine, 1 in its flat part) at f Hz
+  const a = Math.abs(f - B.fc), f1 = (1 - B.beta) * B.rs / 2, f2 = (1 + B.beta) * B.rs / 2;
+  return a <= f1 ? 1 : a >= f2 ? 0 : 0.5 * (1 + Math.cos(Math.PI / (B.beta * B.rs) * (a - f1)));
+}
+function scWelch(x, a, b, n = SC_ADVICE_N) {   // v7.27: the mean power spectrum of x[a..b) over segments of n samples, half overlapping, each with its
+  // mean removed and a periodic Hann window (bins 0 to n / 2), as sc_welch in audiocomm_v7.py; null if shorter than n
+  if (b - a < n) return null;
+  const P = new Float64Array(n / 2 + 1), re = new Float64Array(n), im = new Float64Array(n), w = Float64Array.from({ length: n }, (_, k) => 0.5 - 0.5 * Math.cos(2 * Math.PI * k / n));
+  let cnt = 0;
+  for (let s = a; s + n <= b; s += n / 2, cnt++) {
+    let m = 0; for (let k = 0; k < n; k++) m += x[s + k]; m /= n;
+    for (let k = 0; k < n; k++) { re[k] = (x[s + k] - m) * w[k]; im[k] = 0; }
+    fft(re, im);
+    for (let k = 0; k <= n / 2; k++) P[k] += re[k] * re[k] + im[k] * im[k];
+  }
+  return P.map(v => v / cnt);
+}
+function scBandAdvice(y, fs, p1, T0, t1, wide, nt, snrEq) {   // v7.27: which band would carry the most here, after a wide or fast frame (it
+  // sounds 2.3 to 20.5 kHz, where all three bands lie), as sc_band_advice in audiocomm_v7.py. The SNR per frequency: the single-carrier part
+  // (T0 + 50 ms to t1 - 50 ms) against the noise before the frame (p1 - 300 ms to p1 - 20 ms), so |H|^2 / N where the frame's pulse has power.
+  // A band's linear MMSE equalizer at the same transmit power sees at each frequency nu of its symbol rate rs the SNR
+  // Q(nu) = c / rs x sum_k G(nu + k rs) |H|^2 / N(nu + k rs) (G its pulse's power shape, the aliases folded), so 1 / mean(1 / (1 + Q)) - 1 after
+  // it; c is set so that the frame's own band reads snrEq, as measured. Then each band's fastest mode that fits (scFits) and what it carries
+  // (scRate with the same kind of training, times the code rate): { own, snr: { band: dB }, mode: { band: [map, rate] or null }, kbps, best }
+  if (!wide || snrEq === undefined || snrEq === null) return null;
+  const n = SC_ADVICE_N, own = scBandIx(wide), B0 = SC_BANDS[own], nf = n / 2 + 1, df = fs / n;
+  const a0 = Math.max(0, Math.round(p1 - 0.3 * fs)), a1 = Math.max(0, Math.round(p1 - 0.02 * fs));
+  const b0 = Math.max(0, Math.round(T0 + 0.05 * fs)), b1 = Math.min(y.length, Math.round(t1 - 0.05 * fs));
+  if (a1 - a0 < 4 * n || b1 - b0 < 8 * n) return null;
+  const pn = scWelch(y, a0, a1), ps = scWelch(y, b0, b1), pmax = ps.reduce((u, v) => Math.max(u, v), 0), g0 = new Float64Array(nf), h2n = new Float64Array(nf);
+  for (let k = 0; k < nf; k++) { const N = Math.max(pn[k], 1e-12 * pmax); g0[k] = scRcShape(k * df, B0); h2n[k] = g0[k] > 0.02 ? Math.max(ps[k] - N, 0) / N / g0[k] : 0; }
+  const bands = [0, 1, 2].filter(b => { let o = 0, t = 0; for (let k = 0; k < nf; k++) { const g = scRcShape(k * df, SC_BANDS[b]); t += g; if (g0[k] <= 0.02) o += g; } return o <= 0.01 * t; });
+  const at = f => { const u = f / df; if (u < 0 || u > nf - 1) return 0; const k = Math.min(Math.floor(u), nf - 2); return h2n[k] + (u - k) * (h2n[k + 1] - h2n[k]); };
+  const eqDb = (b, lc) => {   // band b's SNR after a linear MMSE equalizer, dB, at transmit power 10^lc
+    const B = SC_BANDS[b], m = Math.ceil(B.rs / df), c = 10 ** lc / B.rs; let s = 0;
+    for (let i = 0; i < m; i++) { const nu = ((i + 0.5) / m - 0.5) * B.rs; let q = 0; for (let k = -1; k <= 1; k++) { const f = B.fc + nu + k * B.rs; q += scRcShape(f, B) * at(f); } s += 1 / (1 + q * c); }
+    return 10 * Math.log10(Math.max(m / s - 1, 1e-30));
+  };
+  let lo = -30, hi = 30;
+  if (eqDb(own, hi) < snrEq) return null;
+  for (let it = 0; it < 80; it++) { const mid = (lo + hi) / 2; if (eqDb(own, mid) < snrEq) lo = mid; else hi = mid; }
+  const lc = (lo + hi) / 2, name = Object.keys(B0.trains).find(k => B0.trains[k] === nt) || 'medium', fr = r => { const [u, v] = r.split('/'); return u / v; };
+  const out = { own: SC_ADVICE_NAMES[own], snr: {}, mode: {}, kbps: {}, best: null };
+  for (const b of bands) {
+    const k = SC_ADVICE_NAMES[b], B = SC_BANDS[b], s = eqDb(b, lc), mp = scFits(s).best;
+    out.snr[k] = s; out.mode[k] = mp; out.kbps[k] = mp ? OFDM_BITS[mp[0]] * B.rs * B.d / (B.d + B.trains[name]) * fr(mp[1]) / 1000 : 0;
+    if (out.kbps[k] > 0 && (out.best === null || out.kbps[k] > out.kbps[out.best])) out.best = k;
+  }
+  return out;
+}
 function scLevel(vr, vi, a, b, nv) {
   const g = new Float64Array(nv).fill(1);
   if (SC_LEVEL === null) return g;
@@ -4542,7 +4660,12 @@ class Receiver {
     const job = { y: this.y.slice(s0 - this.base, s1 - this.base), fs, t0: t0s - s0, map: hdr.map, code: hdr.code, n0: hdr.n0, nc: hdr.nc, det: this.cfg.det || 'smap', nt: hdr.train, wide: !!hdr.wide, effort: this.cfg.effort || 'fast', est: this.cfg.est || 'whole' };
     const r0 = Math.max(this.base, Math.round(this.p1 - 0.3 * fs)), r1 = Math.min(this.n, Math.round(ends + 0.3 * fs));
     const res = { hdr, NP: this.NP, key: this.key, found: true, cmax: this.cmax, hopCtl: this.hop, t: this.p1 / fs, recording: this.y.slice(r0 - this.base, r1 - this.base), fs, job };
-    const done = o => { res.sc = o; res.ppm = o.ppm; Object.assign(res, decodeFrame(res, 'cal')); this.cb.onDone && this.cb.onDone(res); };
+    const at = { p1: this.p1 - r0, y0: s0 - r0, t1: t0s + scSeconds(hdr.ns, hdr.train) * fs - r0 };   // v7.27: where the frame lies in res.recording
+    const done = o => {
+      res.sc = o; res.ppm = o.ppm;
+      try { res.bands = scBandAdvice(res.recording, fs, at.p1, at.y0 + o.T0, at.t1, hdr.wide, hdr.train, o.snrEq); } catch (e) { res.bands = null; }   // v7.27
+      Object.assign(res, decodeFrame(res, 'cal')); this.cb.onDone && this.cb.onDone(res);
+    };
     this.state = 'search'; this.sp = Math.round(t0s + scSeconds(hdr.ns, hdr.train) * fs); this.s6 = Math.max(this.s6, Math.round(this.sp * this.r6));
     if (this.cb.scDecode) {
       this.cb.onState && this.cb.onState('decoding', hdr);
@@ -4961,7 +5084,7 @@ const EMOJI = ['😀', '😂', '😍', '😎', '🤔', '😮', '😢', '😡', '
   // more (the bar scrolls): single characters, 3 to 7 bytes each in a text, so a smiley costs about as much sound as a letter or two
   '😃', '😄', '😁', '😆', '😅', '🤣', '🙂', '😉', '😊', '😇', '🥰', '🤩', '😘', '😋', '😜', '🤪', '🤓', '🧐', '🤨', '😐', '😶', '🙄', '😏', '😬', '😯', '😲', '😳', '🥺', '😭', '😤', '🤬', '😱', '😨', '😰', '🤗', '🤭', '🤫', '🤤', '😷', '🤒', '🥵', '🥶', '👌', '✌️', '🤞', '🤘', '🙌', '🤝', '🤙', '☝️', '👉', '👀', '🧡', '💛', '💚', '💙', '💜', '🖤', '💔', '💯', '✨', '⭐', '🎊', '❌', '❗', '💡', '🎵', '🎧', '📶', '📡', '📱', '💻', '📷', '🔋', '⏰', '☕', '🍕', '🍰', '🌞', '🌧️', '❄️', '🌈', '🐱', '🐶', '🦊', '🐼', '🙃', '🍀'];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const CHAT_RELEASE = '1.4.0', CHAT_DATE = '26 November 2026';   // 1.2.3: shown under the join card and in Settings (CHAT_VER is the envelope's own version)
+const CHAT_RELEASE = '1.4.1', CHAT_DATE = '2 December 2026';   // 1.2.3: shown under the join card and in Settings (CHAT_VER is the envelope's own version)
 {   // the line names the modem core this file was built with (its MODEM_VERSION since v7.24)
   const mv = typeof MODEM_VERSION === 'string' ? MODEM_VERSION : 'v7', md = typeof MODEM_DATE === 'string' ? MODEM_DATE : '';
   $('joinVer').textContent = $('setVer').textContent = `Chat ${CHAT_RELEASE}` + (md === CHAT_DATE ? ` · modem ${mv} · ${md}` : ` (${CHAT_DATE}) · modem ${mv}` + (md ? ` (${md})` : ''));
@@ -5018,9 +5141,9 @@ const sys = t => add(mk('div', 'sys', t));
 function showPhysics() { document.querySelectorAll('.phys[data-s]').forEach(p => { p.classList.toggle('hidden', !physics || !p.dataset.s); p.closest('.msg').classList.toggle('has-phys', physics && !!p.dataset.s); }); }
 
 // how a frame was sent, in words
-function codeName(c) { const r = LDPC_R[c] || POLAR_R[c]; return r ? `${LDPC_R[c] ? 'LDPC' : 'polar'} ${r[0]}/${r[1]}` : TURBO_R[c] ? `turbo 1/${TURBO_R[c]}` : c; }
+function codeName(c) { const r = LDPC_R[c] || POLAR_R[c]; return r ? `${LDPC_R[c] ? 'LDPC' : 'polar'} ${r[0]}/${r[1]}` : TURBO_R[c] ? `turbo 1/${TURBO_R[c]}` : c === 'convrs' ? 'convolutional + Reed–Solomon' : c; }
 function frameDesc(h) {
-  if (h.chatMode === 'moving' || (h.M === 4 && h.tones === 'hop')) return `hopping 4-FSK, ${h.rate || 800} bit/s, ${codeName(h.code)}`;
+  if (h.chatMode === 'moving' || (h.M === 4 && h.tones === 'hop')) return `hopping 4-FSK, ${h.rate || 800} bit/s, ${codeName(h.code || 'ldpc4')}`;   // 1.4.1: a frame of our own carries no code field; Moving phones sends LDPC 1/4 (chatTextFrame)
   if (h.ofdm) return `${h.ofdm[0] === 'w' ? 'wide OFDM' : 'OFDM'} ${OFDM_NAMES[h.map]} (${h.ofdm.replace(/^w/, '')} guard), ${codeName(h.code)}`;   // v7.21: wlong, wshort
   if (h.sc || h.tones === 'sc') return `single carrier ${OFDM_NAMES[h.map]}, ${codeName(h.code)}`;
   return `FSK ${h.rate || ''} bit/s`;
