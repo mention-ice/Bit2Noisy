@@ -74,7 +74,7 @@ header .btn{background:transparent;color:var(--brand-ink);border-color:rgba(255,
 .opts>.muted:nth-child(odd){max-width:8.5em}
 .opts>.seg{justify-self:start}
 .opts .seg button{padding:7px 10px}
-.opts:not(.sounding) .so,.opts.sounding .mo,.opts:not(.turbo) .tr,.opts:not(.ldpc) .lr,.opts:not(.polar) .pr,.opts:not(.ofdm) .of,.opts.ofdm:not(.sounding) .fk,.opts.sc .nsc,.opts:not(.sc) .sco,.opts:not(.sc):not(.ow) .q10,.opts.x56 .n56,#sizeSeg.nobig .big,#picSeg.nofile .pf{display:none}
+.opts.sounding #tonesSeg button[data-v="high"],.opts:not(.sounding) .so,.opts.sounding .mo,.opts:not(.turbo) .tr,.opts:not(.ldpc) .lr,.opts:not(.polar) .pr,.opts:not(.ofdm) .of,.opts.ofdm:not(.sounding) .fk,.opts.sc .nsc,.opts:not(.sc) .sco,.opts:not(.sc):not(.ow) .q10,.opts.x56 .n56,#sizeSeg.nobig .big,#picSeg.nofile .pf{display:none}
 .opts.sc .xsc{opacity:.35;pointer-events:none}
 .opts.ofdm .xcr{opacity:.35;pointer-events:none}
 .opts.sc.wide .xw{opacity:.35;pointer-events:none}
@@ -252,7 +252,7 @@ a.help-link { color:var(--accent); text-underline-offset:.17em; }
     <span class="muted mo of">Control part</span><span class="seg mo of" id="ctlSeg"><button data-v="short">Short · 0.19 s</button><button data-v="long">Long · 0.65 s, for v5 receivers</button></span>
     <span class="muted pre">Preamble, bits</span><span class="seg pre" id="preSeg"><button data-v="127">127</button><button data-v="255">255</button><button data-v="511">511</button></span>
     <span class="mo"></span><span class="muted mo" id="txHint"></span>
-    <span class="so"></span><span class="muted so">Plays a loud hiss (a maximum-length sequence, MLS) from which every receiver measures the room: impulse response, reverberation time, frequency response, noise. The period must outlast the room's echo: take 1.37 s in a large or reverberant room. Each doubling of the periods averaged gives 3 dB less noise on the measurement. With Hopping, the preamble and header hop too, so that receivers far away still find the sounding.</span>
+    <span class="so"></span><span class="muted so">Plays a loud hiss (a maximum-length sequence, MLS) from which every receiver measures the room: impulse response, reverberation time, frequency response, noise. The period must outlast the room's echo: take 1.37 s in a large or reverberant room. Each doubling of the periods averaged gives 3 dB less noise on the measurement. By default the preamble and the header hop, with the longest preamble (511 bits), so that receivers far away still find the sounding; a shorter one saves up to 2.6 s when every receiver is near. The measures leave out the sound below 1 kHz, where voices are louder than the hiss.</span>
   </div>
   <div class="txrate hidden" id="txRate"></div>
   <p class="muted" id="txInfo"></p>
@@ -319,7 +319,7 @@ a.help-link { color:var(--accent); text-underline-offset:.17em; }
   </div>
   <div id="sndOut" class="hidden" style="margin-top:10px">
     <canvas id="irPlot" class="plot"></canvas>
-    <div class="legend"><span><i style="background:var(--f1)"></i>impulse response energy</span><span><i style="background:var(--f0)"></i>energy decay curve</span><span>dashed: slope → RT60</span></div>
+    <div class="legend"><span><i style="background:var(--f1)"></i>impulse response energy, above 1 kHz</span><span><i style="background:var(--f0)"></i>energy decay curve</span><span>dashed: slope → RT60</span></div>
     <canvas id="frPlot" class="plot" style="margin-top:10px"></canvas>
     <div class="legend"><span><i style="background:var(--f1)"></i>frequency response (1/6 octave)</span><span><i style="background:var(--f0)"></i>SNR of the sounding</span><span>dotted: the modem's tones</span></div>
   </div>
@@ -353,7 +353,7 @@ a.help-link { color:var(--accent); text-underline-offset:.17em; }
   <details>
     <summary>Room sounding</summary>
     <p class="muted">Choose <b>Sound the room</b> on the transmitter. After the usual control part (preamble and header, so that the receivers know what follows) it plays a maximum-length sequence of 2<sup>n</sup>−1 samples of ±1 at 48 kHz, several times in a row. The circular autocorrelation of an MLS is a single spike, so correlating one received period with the sequence gives the impulse response h(t) of the whole chain: speaker, room and microphone. Averaging the periods lowers the noise; the first period is skipped, so that the room already rings in its steady state.</p>
-    <p class="muted">From h(t): the <b>reverberation time</b> RT60, the time the sound energy takes to fall by 60 dB, from the slope of the Schroeder energy decay curve (the backward integral of h²) between −5 and −25 dB (T20) or −15 dB (T10); the <b>direct-to-reverberant ratio</b> (energy within 2.5 ms of the direct sound against the rest); <b>C50</b> (first 50 ms against the rest); the <b>rms delay spread</b> τ<sub>rms</sub>, to compare with the duration of a bit (2.5 ms at 400 bit/s): echoes much longer than a bit cause intersymbol interference. The <b>frequency response</b> shows how strongly each tone arrives, and the noise heard just before the frame gives the <b>SNR</b> per frequency, turned into the E<sub>s</sub>/N<sub>0</sub> a tone of the modem would get.</p>
+    <p class="muted">From h(t): the <b>reverberation time</b> RT60, the time the sound energy takes to fall by 60 dB, from the slope of the Schroeder energy decay curve (the backward integral of h²) between −5 and −25 dB (T20) or −15 dB (T10); the <b>direct-to-reverberant ratio</b> (energy within 2.5 ms of the direct sound against the rest); <b>C50</b> (first 50 ms against the rest); the <b>rms delay spread</b> τ<sub>rms</sub>, to compare with the duration of a bit (2.5 ms at 400 bit/s): echoes much longer than a bit cause intersymbol interference. The <b>frequency response</b> shows how strongly each tone arrives, and the noise heard just before the frame gives the <b>SNR</b> per frequency, turned into the E<sub>s</sub>/N<sub>0</sub> a tone of the modem would get. Since v7.29 the response is measured above 1 kHz, where the speaker plays the sequence and voices are weaker; when its reverberation starts less than 6 dB above the noise (loud talk), the direct-to-reverberant ratio, C50 and the delay spread read —.</p>
     <p class="muted">These are the parameters of a room model: a direct path, an exponentially decaying diffuse tail with the measured RT60, per-frequency gains and noise. <code>audiocomm_v7.py sim</code> plays any frame through a measured impulse response (downloaded above) to try the modem offline in that room.</p>
   </details>
 </section>
@@ -362,7 +362,7 @@ a.help-link { color:var(--accent); text-underline-offset:.17em; }
 
 <script id="modem-core">
 // ---- modem core (no DOM): shared by the page and the offline tests ----
-const MODEM_VERSION = 'v7.28', MODEM_DATE = '2 December 2026';   // shown at the foot of the pages (v7.24)
+const MODEM_VERSION = 'v7.29', MODEM_DATE = '8 December 2026';   // shown at the foot of the pages (v7.24)
 // © 2026 Sheng Yang. All rights reserved.
 const PILOT = Array.from("0000000111111011111001111010111000011011101001100010101100000101111000111011011001001010010000100111001011010001000110011010101", Number);
 // Longer preambles for longer distances: maximum-length sequences of 255 and 511 bits (the 127-bit one is unchanged)
@@ -1716,16 +1716,28 @@ function parseHeader(hb) {   // hb: the 40 decoded header bits; null unless the 
 // The room's impulse response h is the circular cross-correlation of one received period with the MLS:
 // the MLS autocorrelation is N at lag 0 and -1 elsewhere, so h[t] = (c[t] + sum r) / (N + 1).
 const SOUND_TAPS = { 14: [14, 13, 12, 2], 15: [15, 14], 16: [16, 15, 13, 4] }, SOUND_AMP = 0.35;
+// v7.29: every response of the sounding is high-pass filtered: Blackman-windowed sinc, -6 dB at SOUND_HP, 2 SOUND_HP_K + 1 taps
+// (flat within 0.1 dB from 1 kHz, below -60 dB under 0.78 kHz). Below 1 kHz a laptop's speaker gives little of the MLS,
+// while voices and handling noise are strongest there. The frequency response starts at SOUND_F0.
+const SOUND_HP = 900, SOUND_HP_K = 480, SOUND_F0 = 1000;
+// v7.29: the periods are realigned only if their responses agree: the median of the peaks of their normalized cross-correlations
+// with the first period's response (1: equal) must reach SOUND_AGREE; below it they are mostly noise (talk 15 dB over the
+// sounding) and the shifts are random. SOUND_DRIFT: the largest clock offset the periods may show, 2500 ppm of a period: the
+// postamble accepts 1000 ppm, and an echo as strong as the direct sound, or lost samples, can move it as much again.
+// SOUND_REV: DRR, C50 and the delay spread need the reverberation to start at least 6 dB over the noise (its first 4 ms after
+// the direct sound's 2.5 ms), the decay not having met the noise before; then at most about a third of its energy is
+// under the noise. Otherwise they are not measurable.
+const SOUND_AGREE = 0.2, SOUND_DRIFT = 0.0025, SOUND_REV = 4;
 function buildSounding(msg, cfg) {
-  const pre = PILOTS[cfg.pre] ? +cfg.pre : 127, order = SOUND_TAPS[msg.order] ? msg.order : 15, periods = msg.periods || 3;
-  const ctl = cfg.tones === 'hop' ? 'hop' : CTRL.tones;   // control part and postamble: hopping or 4 / 8 kHz
+  const pre = PILOTS[msg.pre] ? +msg.pre : PILOTS[cfg.pre] ? +cfg.pre : 127, order = SOUND_TAPS[msg.order] ? msg.order : 15, periods = msg.periods || 3;
+  const ctl = (msg.tones || cfg.tones) === 'hop' ? 'hop' : CTRL.tones;   // control part and postamble: hopping or 4 / 8 kHz (v7.29: the sounding's own, msg.pre and msg.tones, when given)
   const P = PILOTS[pre], hdr = headerBits({ type: 2, a: order, b: periods, code: 'none', rate: CTRL.rate, tones: ctl });
   const warm = Array.from({ length: Math.round(0.1 * CTRL.rate) }, (_, i) => (i + 1) % 2);
   const ctrl = [...warm, ...P, ...Array(HREPS[pre]).fill(hdr).flat()];
   const s = mls(order, SOUND_TAPS[order]), N = s.length, wave = new Float32Array((periods + 1) * N);   // one extra period first: the room reaches its periodic steady state
   for (let i = 0; i < wave.length; i++) wave[i] = s[i % N] ? SOUND_AMP : -SOUND_AMP;
   const segs = [{ bits: ctrl, tones: ctl, rate: CTRL.rate, k0: -warm.length }, { wave }, { bits: P, tones: ctl, rate: CTRL.rate }];
-  return { segs, data: [], n0: 0, nc: 0, dur: (ctrl.length + P.length) / CTRL.rate + wave.length / FS_TX, sound: { order, periods, N } };
+  return { segs, data: [], n0: 0, nc: 0, dur: (ctrl.length + P.length) / CTRL.rate + wave.length / FS_TX, sound: { order, periods, N, pre, tones: ctl } };
 }
 function fft(re, im, inv = false) {   // in place, radix 2
   const n = re.length;
@@ -1762,19 +1774,25 @@ function analyseSounding(y, base, fs, first, step, order, periods, noise) {
   const s = mls(order, SOUND_TAPS[order]), N = s.length, L = 1 << (order + 2);
   const Sr = new Float64Array(L), Si = new Float64Array(L);
   s.forEach((v, i) => { Sr[i] = 2 * v - 1; }); fft(Sr, Si);
+  // v7.29: the high-pass, circular, in the same FFT as the correlation: Q = conj(S) G, G the FFT of its taps placed around 0
+  const KH = SOUND_HP_K, fh = SOUND_HP / FS_TX, Qr = new Float64Array(L), Qi = new Float64Array(L);
+  const lh = Float64Array.from({ length: 2 * KH + 1 }, (_, i) => { const u = i - KH; return (u ? Math.sin(2 * Math.PI * fh * u) / (Math.PI * u) : 2 * fh) * (0.42 + 0.5 * Math.cos(Math.PI * u / KH) + 0.08 * Math.cos(2 * Math.PI * u / KH)); });
+  const lhs = lh.reduce((a, b) => a + b, 0);
+  lh.forEach((v, i) => { Qr[(i - KH + L) % L] = (i === KH ? 1 : 0) - v / lhs; }); fft(Qr, Qi);
+  for (let k = 0; k < L; k++) { const a = Qr[k], b = Qi[k]; Qr[k] = Sr[k] * a + Si[k] * b; Qi[k] = Sr[k] * b - Si[k] * a; }   // conj(S) G
   const lanczos = t => {   // band-limited interpolation of the recording at time t (Lanczos, a = 6)
     const i0 = Math.floor(t); let v = 0;
     for (let i = i0 - 5; i <= i0 + 6; i++) { const x = t - i, k = x === 0 ? 1 : 6 * Math.sin(Math.PI * x) * Math.sin(Math.PI * x / 6) / (Math.PI * Math.PI * x * x); v += (y[i - base] || 0) * k; }
     return v;
   };
   const period = (j, st, o = 0) => Float64Array.from({ length: N }, (_, k) => lanczos(first + (j * N + k + o) * st));
-  const ir = r => {
-    const re = new Float64Array(L), im = new Float64Array(L); let sum = 0;
-    for (let k = 0; k < N; k++) { re[k] = re[k + N] = r[k]; sum += r[k]; }
+  const ir = r => {   // v7.29: high-passed. Three copies of the period make the circular filter exact at t = KH .. N + KH - 1; sum r drops out (the filter passes no DC)
+    const re = new Float64Array(L), im = new Float64Array(L);
+    for (let k = 0; k < N; k++) re[k] = re[k + N] = re[k + 2 * N] = r[k];
     fft(re, im);
-    for (let k = 0; k < L; k++) { const a = re[k], b = im[k]; re[k] = a * Sr[k] + b * Si[k]; im[k] = b * Sr[k] - a * Si[k]; }   // times conj(S)
+    for (let k = 0; k < L; k++) { const a = re[k], b = im[k]; re[k] = a * Qr[k] - b * Qi[k]; im[k] = a * Qi[k] + b * Qr[k]; }   // times conj(S) G
     fft(re, im, true);
-    return Float64Array.from({ length: N }, (_, t) => (re[t] + sum) / (N + 1));
+    return Float64Array.from({ length: N }, (_, t) => re[t < KH ? t + N : t] / (N + 1));
   };
   const lowpass = (x, fc) => {   // circular windowed-sinc (Blackman) filter, cutoff fc in cycles per sample: the band above 20 kHz only carries interpolation errors
     const K = 48, w = Float64Array.from({ length: 2 * K + 1 }, (_, i) => { const u = i - K; return (u ? Math.sin(2 * Math.PI * fc * u) / (Math.PI * u) : 2 * fc) * (0.42 + 0.5 * Math.cos(Math.PI * u / K) + 0.08 * Math.cos(2 * Math.PI * u / K)); });
@@ -1785,18 +1803,37 @@ function analyseSounding(y, base, fs, first, step, order, periods, noise) {
   };
   const peak = h => { let m = 0; for (let i = 1; i < h.length; i++) if (Math.abs(h[i]) > Math.abs(h[m])) m = i;
     const a = Math.abs(h[(m + N - 1) % N]), b = Math.abs(h[m]), c = Math.abs(h[(m + 1) % N]), den = a - 2 * b + c; return m + (den ? 0.5 * (a - c) / den : 0); };
-  // pass 1: the direct-path peak of each period. Its drift from one period to the next measures the residual clock offset;
-  // a jump (samples lost or repeated by the audio system) is absorbed by realigning each period on its own peak
-  let drift = 0, glitch = false, use = Array.from({ length: periods }, (_, j) => j + 1), pk = [];
+  // pass 1: the position of each period's response. Its drift from one period to the next measures the residual clock offset;
+  // a jump (samples lost or repeated by the audio system) is absorbed by realigning each period on its own position.
+  // v7.29: the position is the shift against the first period, the peak of the cross-correlation of their whole responses, no longer
+  // the strongest arrival: far from the speaker the direct sound and the first reflections are about as strong, and the strongest
+  // of them changed from one period to the next, which looked like samples lost (Bit2Noisy, 7 December 2026)
+  const xcorr = (a, b) => {   // circular cross-correlation, sum over k of a[(k + t) mod N] b[k]
+    const ar = new Float64Array(L), ai = new Float64Array(L), br = new Float64Array(L), bi = new Float64Array(L);
+    for (let k = 0; k < N; k++) { ar[k] = ar[k + N] = a[k]; br[k] = b[k]; }
+    fft(ar, ai); fft(br, bi);
+    for (let k = 0; k < L; k++) { const x = ar[k], y = ai[k]; ar[k] = x * br[k] + y * bi[k]; ai[k] = y * br[k] - x * bi[k]; }   // times conj(B)
+    fft(ar, ai, true);
+    return ar.subarray(0, N);
+  };
+  let drift = 0, glitch = false, use = Array.from({ length: periods }, (_, j) => j + 1), pk = [], agree = 0;
   const off = new Float64Array(periods + 1);
   if (periods >= 2) {
-    for (let j = 1; j <= periods; j++) pk.push(peak(ir(period(j, step))));
+    const h1 = ir(period(1, step)), e1 = h1.reduce((u, v) => u + v * v, 0), cc = [];
+    for (let j = 1; j <= periods; j++) {
+      const hj = j === 1 ? h1 : ir(period(j, step)), c = xcorr(hj, h1);
+      pk.push(peak(c)); cc.push(c.reduce((m, v) => Math.max(m, Math.abs(v)), 0) / Math.sqrt(hj.reduce((u, v) => u + v * v, 0) * e1));
+    }
+    const cm = cc.slice(1).sort((a, b) => a - b);
+    agree = (cm[(cm.length - 1) >> 1] + cm[cm.length >> 1]) / 2;   // v7.29: how much the periods' responses agree with the first one's
     for (let j = 1; j < pk.length; j++) { while (pk[j] - pk[0] > N / 2) pk[j] -= N; while (pk[j] - pk[0] < -N / 2) pk[j] += N; }
     const mj = (pk.length - 1) / 2, mp = pk.reduce((u, v) => u + v, 0) / pk.length;
     drift = pk.reduce((u, v, j) => u + (j - mj) * (v - mp), 0) / pk.reduce((u, _, j) => u + (j - mj) ** 2, 0);   // chips per period
-    if (Math.abs(drift) > 50 || pk.some((v, j) => Math.abs(v - mp - (j - mj) * drift) > 1)) {
+    const dmax = Math.max(50, SOUND_DRIFT * N);
+    if (agree < SOUND_AGREE) drift = 0;   // mostly noise: the shifts are random, the periods are averaged as they come
+    else if (Math.abs(drift) > dmax || pk.some((v, j) => Math.abs(v - mp - (j - mj) * drift) > 1)) {
       glitch = true;
-      const dd = pk.slice(1).map((v, j) => v - pk[j]).filter(v => Math.abs(v) <= 50).sort((a, b) => a - b);
+      const dd = pk.slice(1).map((v, j) => v - pk[j]).filter(v => Math.abs(v) <= dmax).sort((a, b) => a - b);
       drift = dd.length ? (dd[(dd.length - 1) >> 1] + dd[dd.length >> 1]) / 2 : 0;
       pk.forEach((v, j) => { off[j + 1] = v - pk[0] - j * drift; });
     }
@@ -1842,21 +1879,23 @@ function analyseSounding(y, base, fs, first, step, order, periods, noise) {
   for (let it = 0; it < 2 && rt; it++) { comp = edc[0] * 10 ** ((rt.at + rt.slope * iend) / 10); schroeder(); rt = reverb(); }
   const sum = (a, b) => cs[Math.min(N, Math.max(0, b))] - cs[Math.min(N, Math.max(0, a))];
   const d25 = Math.round(0.0025 * FS_TX), d50 = Math.round(0.05 * FS_TX);
-  const direct = sum(pre - d25, pre + d25), late = Math.max(1e-30, sum(pre + d25, iend) - floor * (iend - pre - d25) + comp);
-  const drr = 10 * Math.log10(direct / late);
-  const c50 = 10 * Math.log10(Math.max(1e-30, sum(pre - d25, pre + d50) - floor * (d50 + d25)) / Math.max(1e-30, sum(pre + d50, iend) - floor * (iend - pre - d50) + comp));
+  const heard = env[pre + d25 + W] >= SOUND_REV * floor && iend > pre + d25 + W;   // v7.29: the reverberation starts 6 dB or more over the noise
+  const direct = sum(pre - d25, pre + d25), late = sum(pre + d25, iend) - floor * (iend - pre - d25) + comp;
+  const drr = heard && late > 0 ? 10 * Math.log10(direct / late) : null;   // null: not measurable
+  const e50 = sum(pre - d25, pre + d50) - floor * (d50 + d25), l50 = sum(pre + d50, iend) - floor * (iend - pre - d50) + comp;
+  const c50 = heard && e50 > 0 && l50 > 0 ? 10 * Math.log10(e50 / l50) : null;
   let m0 = 0, m1 = 0, m2 = 0; for (let i = pre - d25; i < iend; i++) { const v = Math.max(0, e[i] - floor), t = (i - pre) / FS_TX; m0 += v; m1 += v * t; m2 += v * t * t; }
   if (rt && comp) {   // moments of the exponential decay after iend
     const ts = -10 / (rt.slope * Math.LN10) / FS_TX, te = (iend - pre) / FS_TX;
     m0 += comp; m1 += comp * (te + ts); m2 += comp * (te * te + 2 * te * ts + 2 * ts * ts);
   }
-  const tauRms = Math.sqrt(Math.max(0, m2 / m0 - (m1 / m0) ** 2));
+  const tauRms = heard ? Math.sqrt(Math.max(0, m2 / m0 - (m1 / m0) ** 2)) : null;
   // frequency response of the whole chain (speaker, room, microphone), 1/6 octave
   const nf = 1 << Math.ceil(Math.log2(iend + 1)), hr = new Float64Array(nf), hi = new Float64Array(nf);
   for (let i = 0; i <= iend && i < N; i++) hr[i] = h[i];
   fft(hr, hi);
   const pw = Float64Array.from({ length: nf / 2 + 1 }, (_, k) => hr[k] * hr[k] + hi[k] * hi[k]);
-  const fmax = Math.min(20000, 0.45 * fs), grid = []; for (let f = 100; f <= fmax; f *= 2 ** (1 / 24)) grid.push(f);
+  const fmax = Math.min(20000, 0.45 * fs), grid = []; for (let f = SOUND_F0; f <= fmax; f *= 2 ** (1 / 24)) grid.push(f);   // v7.29: from 1 kHz (was 100 Hz)
   const H = octSmooth(pw, FS_TX / nf, grid, 6), Hmax = Math.max(...H), Hdb = H.map(v => 10 * Math.log10(v / Hmax + 1e-30));
   // signal-to-noise ratio per frequency: received sounding versus the noise heard before the frame
   let snr = null;
@@ -1867,7 +1906,7 @@ function analyseSounding(y, base, fs, first, step, order, periods, noise) {
   }
   const at = (arr, f) => { if (!arr) return null; let k = 0; grid.forEach((g, i) => { if (Math.abs(Math.log(g / f)) < Math.abs(Math.log(grid[k] / f))) k = i; }); return f <= fmax ? arr[k] : null; };
   const tones = [4000, 8000, 16000].map(f => ({ f, gain: at(Hdb, f), snr: at(snr, f) }));
-  return { fsIR: FS_TX, h, pre, iend, inr, env, edcDb, rt, drr, c50, tauRms, grid, Hdb, snr, tones, drift, glitch, used: use.length, N };
+  return { fsIR: FS_TX, h, pre, iend, inr, env, edcDb, rt, drr, c50, tauRms, grid, Hdb, snr, tones, drift, glitch, used: use.length, N, agree, aligned: periods >= 2 && agree >= SOUND_AGREE };
 }
 
 // ---- tone hopping (tones 'hop'): many tone pairs, visited in turn, so that the echo of a bit lands on idle tones ----
@@ -4696,7 +4735,7 @@ class Receiver {
     const noise = n1 - n0 >= 4096 ? this.y.subarray(n0 - this.base, n1 - this.base) : null;
     const sound = analyseSounding(this.y, this.base, fs, first, sc * rho, hdr.order, hdr.periods, noise);
     const s0 = Math.max(this.base, Math.round(p1 - 0.3 * fs)), s1 = Math.min(this.n, Math.round(p1 + Delta * rho + NP * Lr + 0.3 * fs));
-    const res = { hdr, NP, found, ppm: found || hdr.periods >= 2 ? (rho * (1 + sound.drift / N) - 1) * 1e6 : null, cmax: this.cmax, cmax2: best, t: p1 / fs, sound,
+    const res = { hdr, NP, found, ppm: found || sound.aligned ? (rho * (1 + sound.drift / N) - 1) * 1e6 : null, cmax: this.cmax, cmax2: best, t: p1 / fs, sound,
                   recording: this.y.slice(s0 - this.base, s1 - this.base), fs };
     this.state = 'search'; this.sp = Math.round(p1 + Delta * rho + NP * Lr); this.s6 = Math.max(this.s6, Math.round(this.sp * this.r6));
     this.cb.onDone && this.cb.onDone(res);
@@ -4818,7 +4857,8 @@ $('qrOverlay').onclick = () => $('qrOverlay').classList.add('hidden');
 addEventListener('keydown', e => { if (e.key === 'Escape') $('qrOverlay').classList.add('hidden'); });
 
 // 6400 bit/s takes the whole band, as one hopping group: choosing it selects Hopping, and fixed tones bring it back to 3200
-seg($('tonesSeg'), cfg.tones, v => { cfg.tones = v; if (v !== 'hop' && cfg.rate === RATE_WIDE) $('rateSeg').querySelector('[data-v="3200"]').click(); syncUrl(); txInfo(); });
+seg($('tonesSeg'), cfg.tones, v => { if (msgMode === 'sound') { snd.tones = v; txInfo(); return; }   // v7.29: a sounding has its own
+  cfg.tones = v; if (v !== 'hop' && cfg.rate === RATE_WIDE) $('rateSeg').querySelector('[data-v="3200"]').click(); syncUrl(); txInfo(); });
 seg($('rateSeg'), cfg.rate, v => { cfg.rate = +v; if (cfg.rate === RATE_WIDE && cfg.tones !== 'hop') $('tonesSeg').querySelector('[data-v="hop"]').click(); syncUrl(); txInfo(); });
 const TX_HINT = {   // under the transmitter's options: what the modulation chosen is for
   2: 'Binary FSK: one tone per bit, the low one for 0, the high one for 1. A lower rate, a longer preamble or 4 tones reach farther; in a reverberant room, beyond a few metres, use Hopping. Receivers need no settings: each frame\'s header tells them.',
@@ -4844,7 +4884,7 @@ function showMod() {   // the rates and tone labels of binary or 4-tone FSK; OFD
   $('txOpts').classList.toggle('wide', cfg.band !== 'usual');   // v7.4: turbo greyed out in the wide band
   $('txOpts').classList.toggle('ow', ofdmWide());   // v7.21: wide OFDM, 1024QAM shown, DQPSK, 8PSK and the codes but LDPC and polar greyed out
   $('rateSeg').querySelectorAll('button').forEach(b => b.classList.toggle('hidden', !rateList(cfg.mod).includes(+b.dataset.v)));
-  $('tonesSeg').querySelectorAll('button').forEach(b => { if (b.dataset.v !== 'hop') b.textContent = cfg.mod === 4 ? `${TONES4[b.dataset.v][0] / 1000} to ${TONES4[b.dataset.v][3] / 1000} kHz` : TONES[b.dataset.v].map(f => f / 1000).join(' / ') + ' kHz'; });
+  $('tonesSeg').querySelectorAll('button').forEach(b => { if (b.dataset.v !== 'hop') b.textContent = cfg.mod === 4 && msgMode !== 'sound' ? `${TONES4[b.dataset.v][0] / 1000} to ${TONES4[b.dataset.v][3] / 1000} kHz` : TONES[b.dataset.v].map(f => f / 1000).join(' / ') + ' kHz'; });
 }
 seg($('modSeg'), cfg.mod, v => {
   cfg.mod = v === 'ofdm' || v === 'sc' ? v : +v;
@@ -4861,7 +4901,7 @@ seg($('modSeg'), cfg.mod, v => {
   showMod(); guardLabels(); trainLabels(); syncUrl(); txInfo();
 });
 showMod();
-seg($('preSeg'), cfg.pre, v => { cfg.pre = +v; syncUrl(); txInfo(); });
+seg($('preSeg'), cfg.pre, v => { if (msgMode === 'sound') snd.pre = +v; else { cfg.pre = +v; syncUrl(); } txInfo(); });   // v7.29: a sounding has its own
 const showCtl = () => $('txOpts').classList.toggle('short', cfg.control === 'short');   // v6: the preamble's length is for the 400 bit/s control part
 seg($('ctlSeg'), cfg.control, v => { cfg.control = v; showCtl(); syncUrl(); txInfo(); });
 showCtl();
@@ -4905,7 +4945,8 @@ $('labLink').onclick = () => setView('lab');
 const pad = { h: 32 * sc4(), w: 32 * sc4(), pixels: new Uint8Array(1024 * sc4() * sc4()).fill(1) };
 let photo = null, photoImg = null;   // photo: the pixels sent, made from photoImg at the chosen size
 let photoRaw = null;   // v7.7: the chosen file's own bytes ("File as it is")
-const snd = { order: 15, periods: 4 };   // room sounding: MLS order (period 2^order - 1 samples at 48 kHz) and periods averaged
+const snd = { order: 15, periods: 4, pre: 511, tones: 'hop' };   // room sounding: MLS order (period 2^order - 1 samples at 48 kHz) and periods averaged;
+// v7.29: and its own preamble and tones, the longest and hopping, so that receivers far away find it (the Tones and Preamble buttons show them in sounding mode)
 function currentMsg() {
   if (msgMode === 'sound') return { type: 'sound', ...snd };
   if (msgMode === 'text') return { type: 'text', text: $('txtIn').value || ' ' };
@@ -4959,6 +5000,7 @@ function showTx() {
   $('txText').classList.toggle('hidden', msgMode !== 'text');
   $('txImg').classList.toggle('hidden', msgMode === 'text' || msgMode === 'sound');
   $('txOpts').classList.toggle('sounding', msgMode === 'sound');
+  setSeg($('tonesSeg'), msgMode === 'sound' ? snd.tones : cfg.tones); setSeg($('preSeg'), msgMode === 'sound' ? snd.pre : cfg.pre); showMod();   // v7.29
   $('presetRow').classList.toggle('hidden', msgMode === 'sound');
   $('drawTools').classList.toggle('hidden', msgMode !== 'draw');
   $('photoTools').classList.toggle('hidden', msgMode !== 'photo');
@@ -5022,7 +5064,7 @@ function txInfo() {
     else if (sentText !== msg.text) preview.textContent = `The modem replaces unsupported characters with a question mark. It will send “${sentText}”.`;
     else preview.textContent = '';
   }
-  if (f.sound) { $('txInfo').textContent = `Room sounding · MLS of ${f.sound.N} samples (${(f.sound.N / FS_TX).toFixed(2)} s) played ${f.sound.periods + 1} times, the first to fill the room · preamble and header ${cfg.tones === 'hop' ? 'hopping' : 'at 4 / 8 kHz'} · ${(f.dur + 0.4).toFixed(1)} s of sound`; return; }
+  if (f.sound) { $('txInfo').textContent = `Room sounding · MLS of ${f.sound.N} samples (${(f.sound.N / FS_TX).toFixed(2)} s) played ${f.sound.periods + 1} times, the first to fill the room · preamble of ${f.sound.pre} bits and header ${f.sound.tones === 'hop' ? 'hopping' : 'at 4 / 8 kHz'} · ${(f.dur + 0.4).toFixed(1)} s of sound`; return; }
   const desc = msgMode === 'text' ? `${f.n0 / 8} character${f.n0 === 8 ? '' : 's'}` : msg.type === 'jpeg' ? fileDesc(msg) : `${msg.w}×${msg.h} image`;
   const coded = cfg.code === 'none' ? '' : ` → ${f.nc} coded bits`;
   const long = f.dur + 0.4 > 150 ? ' · Too long: the receivers record at most 160 s, so choose a higher rate or a smaller message.'
@@ -5781,13 +5823,13 @@ $('irBtn').onclick = () => {   // the measured response, peak at 0.9, from 5 ms 
 // ---------- room sounding results ----------
 const ESN0_400 = 10 * Math.log10(0.405 / SOUND_AMP ** 2 * (FS_TX / 2) / 400);   // tone of amplitude 0.9 at 400 bit/s vs the MLS spread over 0..24 kHz
 function showSounding(res) {
-  const s = res.sound, db = v => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} dB`, st = [];
+  const s = res.sound, db = v => v === null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} dB`, st = [], under = ': the reverberation is under the noise';
   $('sndOut').classList.remove('hidden');
-  $('rxOutText').textContent = (s.rt ? `RT60 ${s.rt.rt60.toFixed(2)} s · ` : '') + `DRR ${s.drr >= 0 ? '+' : '−'}${Math.abs(s.drr).toFixed(1)} dB`;
+  $('rxOutText').textContent = (s.rt ? `RT60 ${s.rt.rt60.toFixed(2)} s · ` : '') + `DRR ${db(s.drr)}`;
   st.push(s.rt ? [`${s.rt.rt60.toFixed(2)} s`, 'RT60', `reverberation time (${s.rt.method}): the time the sound energy takes to fall by 60 dB`] : ['—', 'RT60', 'reverberation time: the decay is too short above the noise']);
-  st.push([`${(1000 * s.tauRms).toFixed(1)} ms`, 'delay spread', 'rms delay spread τ<sub>rms</sub> (a bit lasts 2.5 ms at 400 bit/s)']);
-  st.push([db(s.drr), 'direct to reverberant', 'direct-to-reverberant ratio: the energy within 2.5 ms of the direct sound against the rest']);
-  st.push([db(s.c50), 'clarity C50', 'the first 50 ms against the rest']);
+  st.push(s.tauRms === null ? ['—', 'delay spread', 'rms delay spread' + under] : [`${(1000 * s.tauRms).toFixed(1)} ms`, 'delay spread', 'rms delay spread τ<sub>rms</sub> (a bit lasts 2.5 ms at 400 bit/s)']);
+  st.push([db(s.drr), 'direct to reverberant', 'direct-to-reverberant ratio' + (s.drr === null ? under : ': the energy within 2.5 ms of the direct sound against the rest')]);
+  st.push([db(s.c50), 'clarity C50', s.c50 === null ? 'clarity' + under : 'the first 50 ms against the rest']);
   const [t4, t8, t16] = s.tones;
   st.push([db(t8.gain - t4.gain) + (t16.gain === null ? '' : ` / ${db(t16.gain - t8.gain)}`), '8 vs 4 kHz' + (t16.gain === null ? '' : ' / 16 vs 8'), 'gain of 8 vs 4 kHz' + (t16.gain === null ? '' : ' and of 16 vs 8 kHz') + ' (speaker, room, microphone)']);
   if (s.snr) { const t = s.tones.filter(x => x.snr !== null); st.push([t.map(x => (x.snr + ESN0_400).toFixed(0)).join(' / ') + ' dB', 'E<sub>s</sub>/N<sub>0</sub> at 400 bit/s', `of a tone at 400 bit/s, at ${t.map(x => x.f / 1000).join(' / ')} kHz (noise only)`]); }
